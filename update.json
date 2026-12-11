@@ -50,15 +50,15 @@
     "size": 252290101
   },
   "knowledge_regs": {
-    "version": "regs-2026-12-11",
-    "url": "https://github.com/sunxx930/ng-platform/releases/download/v1.3.4/kb-regs-2026-12-11-delta.pack",
-    "sha256": "b57ce50463b2532128fce903c398fbc78558bed3ed3a6b5450c35eca2c7d3b54",
-    "size": 3875515,
-    "base": "regs-2026-11-07",
+    "version": "regs-2026-12-11-2",
+    "url": "https://github.com/sunxx930/ng-platform/releases/download/v1.3.4/kb-regs-2026-12-11-2-delta.pack",
+    "sha256": "8a900d5260c40017ac3f1ef5d52a01be03468034ec8456f5625664b14445aa05",
+    "size": 61858,
+    "base": "regs-2026-12-11",
     "full": {
-      "url": "https://github.com/sunxx930/ng-platform/releases/download/v1.3.4/kb-regs-2026-12-11.pack",
-      "sha256": "0bd2401af8d30d8ebf1976c62f776e3d1b38a9a8034315d3f1f615732bbada26",
-      "size": 137499101
+      "url": "https://github.com/sunxx930/ng-platform/releases/download/v1.3.4/kb-regs-2026-12-11-2.pack",
+      "sha256": "b3a3332c30a218643db1bbdf1870c7333b7afa8f1c28a315b4773f5fb9432906",
+      "size": 137437826
     }
   },
   "code": {

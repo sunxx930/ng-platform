@@ -353,6 +353,10 @@ def canonic(text: str) -> str:
     import unicodedata
     text = unicodedata.normalize("NFKC", text)
     text = text.translate(str.maketrans(_RADICALS))          # ← 部首码位还原成正体汉字
+    # 站点导航图标字体（私用区码位  之类）夹在栏目名之间：换成空格再交给按行丢弃，
+    # 否则「国家税务总局各省级税务局」整行匹配不上 _NAV_LINE，会粘进最后一条条文
+    # （实测 63 号令第一百三十九条尾带「…同时废止。国家税务总局各省级税务局直属单位税务相关」）。
+    text = re.sub(r"[-]", " ", text)
     # 扫描件 OCR 带出的**页码碎片**（「—2—」「个- 1-人」这种版面页码被 OCR 当正文）；
     # 夹在汉字中间的更常见，按行丢弃治不了，只能就地抹掉。真条文里几乎不出现「—数字—」。
     text = re.sub(r"[—–－]\s*\d{1,4}\s*[—–－]", "", text)
@@ -415,7 +419,9 @@ def canonic(text: str) -> str:
                  "横琴新视界|社交媒体目录|横琴总体方案全文|澳门办事处网站|一键Link|"
                  "无障碍模式|无障碍浏览|语言切换|网站支持IPV6|微信扫一扫|"
                  "i深圳|粤省事|粤商通|深i企|前海清风|搜索|高级搜索|"
-                 "关怀版|数据开放|智能问答|简体|繁体|En")
+                 "关怀版|数据开放|智能问答|简体|繁体|En|"
+                 # 国家税务总局门户页脚的栏目行（「国家税务总局各省级税务局 直属单位 税务相关」）
+                 "国家税务总局各省级税务局|直属单位|税务相关")
     _NAV_LINE = re.compile(r"^[\s|/\-—·>＞<>]*(?:(?:%s)[\s|/\-—·>＞<>]*)+$" % _NAV_WORD)
 
     def keep(l: str) -> bool:
@@ -429,7 +435,31 @@ def canonic(text: str) -> str:
             return False
         return not drop.match(s)
 
-    return "\n".join(l for l in text.splitlines() if keep(l))
+    # 国家税务总局门户的「历史沿革 / 关联解读 / 关联文件」侧栏：整块排在页末，
+    # 纯文本里与正文连成一片，会被粘进**最后一条条文**（实测 63 号令第六十三条-(二)
+    # 尾部带了 700 余字的侧栏：全部历史版本 + 时效性 + 关联法条 + 搜索框文字）。
+    # 判据=某行恰为「历史沿革」且随后 5 行内出现「时效性」；块尾在「收藏/订阅」行。
+    # 硬性止损：遇到下一条「第X条」立刻停，绝不越过正文。
+    _lines = text.splitlines()
+    _kill = [False] * len(_lines)
+    for _i, _l in enumerate(_lines):
+        if _l.strip() != "历史沿革" or not any(
+                _x.strip().startswith("时效性") for _x in _lines[_i + 1: _i + 6]):
+            continue
+        _j = _i
+        while _j < len(_lines):
+            _kill[_j] = True
+            _t = _lines[_j].strip()
+            if _j > _i and (_t.startswith("收藏") or _t == "订阅"):
+                # 「收藏」与「订阅」常被排成两行，后面那行一并吃掉
+                while _j + 1 < len(_lines) and _lines[_j + 1].strip() in ("订阅", "收藏订阅"):
+                    _j += 1
+                    _kill[_j] = True
+                break
+            if re.match(r"^第[一二三四五六七八九十百零\d]+条", _t):
+                break
+            _j += 1
+    return "\n".join(l for _i, l in enumerate(_lines) if not _kill[_i] and keep(l))
 
 
 def strip_web_prefix(body: str) -> str:
@@ -563,6 +593,26 @@ def _annex_kind(tail: str) -> str:
     return "doc" if (len(segs) >= 3 and avg >= 60) else "table"
 
 
+_JIEDU = re.compile(r"(?m)^[^\n]{0,80}的解读\s*$")
+
+
+def _drop_ey_jiedu(raw: str) -> str:
+    """砍掉 EY 件末尾附的「关于《…》的解读」门户页。
+
+    那页是税务总局官网的政策解读（【发布日期】/【来源】…一、该公告出台的背景是什么？），
+    不是条文。实测《公告2012年第35号》修复附件截断后，解读页的「一、」「二、」
+    被当成第八条之后的条文收进来（2026-12-11）。
+    只认「…的解读」标题行且**下一段紧跟门户字段**，避免误伤正文里以「…的解读」收尾的句子。
+    """
+    m = _JIEDU.search(raw)
+    if not m:
+        return raw
+    if "【发布日期】" in raw[m.end(): m.end() + 200] or \
+            "【来源】" in raw[m.end(): m.end() + 200]:
+        return raw[:m.start()]
+    return raw
+
+
 def split_annex(body: str) -> tuple[str, str, str]:
     """正文 / 附件分开。返回 (正文, 附件, 附件类型)；类型 doc / table / ""。
 
@@ -589,7 +639,23 @@ def split_annex(body: str) -> tuple[str, str, str]:
     lines = body.splitlines()
     off = 0
     for i, l in enumerate(lines):
+        # 「…特此公告。附件：」后跟「1.…表 2.…表」的附件清单：附件从**下一行**起算，
+        # 本行（末条「八、本公告自…施行。特此公告。附件：」）留在正文里。
+        # 不加这条，5 个表名会各成一条假条文（实测 公告2012年第35号 的 八-1~八-5）。
+        if not _in_note(off) and re.search(r"附件\s*[:：]\s*$", l) and i + 1 < len(lines):
+            tail = "\n".join(lines[i + 1:])
+            return "\n".join(lines[:i + 1]), tail, _annex_kind(tail)
         if not _in_note(off) and _ANNEX.match(l):
+            # **正文里的「附件N《X》」引用不是附件起点**。PDF 一行排不下时会断行，
+            # 后半句从「附件1《农产品增值税…」起 —— 上一行「按照《通知》」还没说完，
+            # 实测 公告2012年第35号 因此被砍在第三条中间，四~八条整段丢失（2026-12-11）。
+            # 真附件总在段落边界上：前一行要么空、要么以句读收尾、要么本身就是「附件：」。
+            prev = next((x.strip() for x in reversed(lines[:i]) if x.strip()), "")
+            if prev and not re.search(r"[。；;：:！!？?）)】]$", prev) \
+                    and not _ANNEX.match(prev) \
+                    and re.match(r"^\s*附\s*件\s*\d+\s*\S", l):
+                off += len(l) + 1
+                continue
             tail = "\n".join(lines[i:])
             return "\n".join(lines[:i]), tail, _annex_kind(tail)
         off += len(l) + 1
@@ -1083,6 +1149,7 @@ def parse_pdf(p: Path) -> dict:
         keep = _drop_appended_scan(pages, [pg.get_text() for pg in doc])
         if keep < len(pages):
             raw = canonic("\n".join(pages[:keep]))
+    raw = _drop_ey_jiedu(raw)                    # 先砍掉附在末尾的「…的解读」门户页
     meta_head, rest = split_meta_head(raw)       # 第三种形态：法律数据库导出件
     if is_ey:
         # EY 件只借它的 Part B（正文）；Part A 的元数据**弃用**——

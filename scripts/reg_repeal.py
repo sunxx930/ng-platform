@@ -17,6 +17,9 @@
 产物：
 - `_合并_语义/_已废止.json`  机器可读清单（reg_export.py 读取并跳过）
 - `_合并_语义/_废止清单.md`  人读报告（含依据句子、置信度）
+- `_合并_语义/_废止目录.json` **人工维护的权威目录条目**（如《废止的税务规范性文件目录》
+  附件5 点名「全文废止」、但库里没人在正文里宣布废止的文件）——apply 时并入上面两份，
+  重跑本脚本不会丢。
 
 用法：
     .venv/bin/python scripts/reg_repeal.py --src ~/ng-regs/_合并 --dry-run
@@ -172,13 +175,23 @@ def find_repeals(name: str, path: Path) -> list[dict]:
                     continue
                 nxt = TITLE.search(window, tm.end())
                 tail = window[tm.end(): nxt.start() if nxt else len(window)]
-                if re.search(r"公布|施行|发布|印发|审议通过", tail):
-                    continue
-                nums = numbers(title)
                 k = lo + tm.end()
                 pm = PAREN.match(body, k)
+                # 「《X》(某机关令第21号公布,第39号、第44号修改)同时废止」：括号里既有
+                # 「公布」又有「修改」——这是**被废文件自己的版本沿革**（不是发布该文件的令），
+                # 不能跳过；且括号里每个「第N号」都是该文件的令号，一并作为身份。
+                mod_paren = bool(pm and "修改" in pm.group(1))
+                if not mod_paren and re.search(r"公布|施行|发布|印发|审议通过", tail):
+                    continue
+                nums = numbers(title)
                 if pm:
                     nums |= numbers(pm.group(1))
+                    if mod_paren:
+                        org = re.search(r"([一-龥]{2,14})令第\s*\d+\s*号", pm.group(1))
+                        org = org.group(1) if org else ""
+                        for mm in re.finditer(r"第\s*(\d+)\s*号", pm.group(1)):
+                            nums.add(f"{norm_org(org)}|令|{mm.group(1)}")
+                            nums.add(f"~|令|{mm.group(1)}")
                 if not nums:                    # …海关总署令第153号公布的《X》
                     pre = body[max(0, lo + tm.start() - 30): lo + tm.start()]
                     if re.search(r"(?:公布|发布|印发)的?$", pre):
@@ -265,13 +278,24 @@ def main() -> int:
     uniq: dict[str, dict] = {}
     for r in confirmed:
         uniq.setdefault(r["target"], r)
+
+    out_dir = Path(args.out).expanduser() if args.out else src.parent / "_合并_语义"
+    # 权威废止目录（如《废止的税务规范性文件目录》附件5）里点名「全文废止」的文件，
+    # 往往**没有任何库内法规宣布废止它**，扫描逻辑永远发现不了。这类条目手工维护在
+    # `_废止目录.json` 里，合并进产物 —— 否则下次重跑本脚本会静默丢掉它们。
+    sup = out_dir / "_废止目录.json"
+    if sup.is_file():
+        for r in json.loads(sup.read_text(encoding="utf-8")):
+            if r.get("doc"):
+                uniq.setdefault(r["doc"], {**r, "from": r.get("from", "废止目录"),
+                                           "why": r.get("why", "废止目录")})
+
     print(f"文档 {len(docs)} 份｜确认废止 {len(uniq)} 份｜待人工复核 {len(review)} 条")
     for t, r in sorted(uniq.items()):
         print(f"  ✓ {t[:52]:54s} ← {r['from'][:40]}（{r['why']}）")
     for r in review[:40]:
         print(f"  ? {r['to'][:40]:42s} ← {r['from'][:36]}  [{r['why']}]")
 
-    out_dir = Path(args.out).expanduser() if args.out else src.parent / "_合并_语义"
     if args.apply:
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "_已废止.json").write_text(
