@@ -45,18 +45,18 @@
   ],
   "knowledge": {
     "version": "case-2026-10",
-    "url": "https://ng-platform.ai/downloads/kb-case-2026-10.pack",
+    "url": "https://ng-platform-downloads.oss-cn-hongkong.aliyuncs.com/packs/kb-case-2026-10.pack",
     "sha256": "a1be4f11b11c2bcb5765e213d95fc19fe815b850b9d834243d8c43a6404ae520",
     "size": 252290101
   },
   "knowledge_regs": {
     "version": "regs-2026-12-12",
-    "url": "https://github.com/sunxx930/ng-platform/releases/download/v1.3.4/kb-regs-2026-12-12-delta.pack",
+    "url": "https://ng-platform-downloads.oss-cn-hongkong.aliyuncs.com/packs/kb-regs-2026-12-12-delta.pack",
     "sha256": "85d213b29ca20fef9b5749385a9e16cb29fe838e5669df00e5c6e55797081182",
     "size": 8521,
     "base": "regs-2026-12-11-3",
     "full": {
-      "url": "https://github.com/sunxx930/ng-platform/releases/download/v1.3.4/kb-regs-2026-12-12.pack",
+      "url": "https://ng-platform-downloads.oss-cn-hongkong.aliyuncs.com/packs/kb-regs-2026-12-12.pack",
       "sha256": "6b1022bbc1bdc19b491c8f8ef28ef7a194837db09a68efe9d9ed95e70505b117",
       "size": 137493240
     }
@@ -66,7 +66,7 @@
     "min_shell": "1.3.0",
     "payload_api": 1,
     "seq": 1793390015,
-    "url": "https://github.com/sunxx930/ng-platform/releases/download/v1.3.4/code-1.3.4.zip",
+    "url": "https://ng-platform-downloads.oss-cn-hongkong.aliyuncs.com/update/code-1.3.4.zip",
     "sha256": "fef4a0a4d091e8238cfefeef26326a6c18edbda928ff4ed179bcc2dd53bc2a65",
     "size": 829436,
     "sig": "FzJD4gwM8vmEvQuyefSHYnYR0vpz7SXD-XaGUpTa1GydY1-Pox-bnyc2UdOnZGtjrDvEFSutGx-AGKw-tl5GBA"
