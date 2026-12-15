@@ -27,6 +27,7 @@ jobs:
       - name: 打包（onefile exe；密钥/收款码由发行方本机后注入）
         env:
           NG_ALLOW_NO_TAX_PACK: "1"
+          PYTHONIOENCODING: "utf-8"
         run: pyinstaller ng-platform.spec --noconfirm
 
       - name: 校验必备运行时已内置（Analysis TOC）

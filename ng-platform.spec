@@ -59,7 +59,8 @@ _PAY_QR = ROOT / "data" / "pay_qr.png"
 if _PAY_QR.is_file():
     _datas.append((str(_PAY_QR), "."))
 else:
-    print("[spec] ⚠ 缺少 data/pay_qr.png —— 收费面板会显示「收款码待配置」")
+    # 纯 ASCII：Windows CI 默认 stdout 是 cp1252，中文/符号会 UnicodeEncodeError
+    print("[spec] WARNING: missing data/pay_qr.png - payment panel will show QR not configured")
 
 # shell.json —— 外壳能力标记（代码补丁的兼容闸门）。
 # 从 ng_boot 读 PAYLOAD_API、从 app/version.py 读版本，保证与代码同源、不手工维护。

@@ -62,13 +62,13 @@
     }
   },
   "code": {
-    "version": "1.3.4",
+    "version": "1.3.5",
     "min_shell": "1.3.0",
     "payload_api": 1,
-    "seq": 1793390015,
-    "url": "https://ng-platform-downloads.oss-cn-hongkong.aliyuncs.com/update/code-1.3.4.zip",
-    "sha256": "fef4a0a4d091e8238cfefeef26326a6c18edbda928ff4ed179bcc2dd53bc2a65",
+    "seq": 1797319151,
+    "url": "https://ng-platform-downloads.oss-cn-hongkong.aliyuncs.com/update/code-1.3.5.zip",
+    "sha256": "387af91d541d281bf27adb940f18256f7db54a2f7fdb22cf42b808e32da37345",
     "size": 829436,
-    "sig": "FzJD4gwM8vmEvQuyefSHYnYR0vpz7SXD-XaGUpTa1GydY1-Pox-bnyc2UdOnZGtjrDvEFSutGx-AGKw-tl5GBA"
+    "sig": "fiLv5jwL7DC_-hnkXyHRFIYO8jTQ2OPMrcGttIv3C_C-yEYiOmMP7LfbjvVvuRkTGI8UkYgNM_SjMmF6i_xKAQ"
   }
 }
