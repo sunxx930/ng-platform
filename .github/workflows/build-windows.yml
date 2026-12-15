@@ -1,0 +1,97 @@
+# 手动触发：在 windows-latest 上打 Windows onefile 安装包（PyInstaller 不能跨平台，
+# Mac 本机打不了 exe）。
+# 不入库的构建期资产（data/trial_pack.key、data/pay_qr.png）不放进公开仓库/CI：
+# CI 用 NG_ALLOW_NO_TAX_PACK=1 出裸 exe，发行方下载产物后用
+# scripts/inject_exe_data.py 把这两个文件塞进 exe 的 CArchive（等效 spec 的 datas）。
+name: build-windows
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装依赖 + PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pyinstaller==6.22.2
+
+      - name: 打包（onefile exe；密钥/收款码由发行方本机后注入）
+        env:
+          NG_ALLOW_NO_TAX_PACK: "1"
+        run: pyinstaller ng-platform.spec --noconfirm
+
+      - name: 校验必备运行时已内置（Analysis TOC）
+        shell: pwsh
+        run: |
+          $toc = Get-Content build/NG-AI-Platform/Analysis-00.toc -Raw
+          $need = @(
+            "cryptography.hazmat.primitives.ciphers.aead",
+            "cryptography.hazmat.primitives.asymmetric.ed25519",
+            "onnxruntime.capi._pybind_state",
+            "'tokenizers'",
+            "'numpy'",
+            "frontend"
+          )
+          foreach ($m in $need) {
+            if (-not $toc.Contains($m)) { throw "Analysis TOC 缺少: $m" }
+            Write-Host "TOC ok: $m"
+          }
+
+      - name: 冒烟测试（启动 exe → /health → 代码补丁验签暂存）
+        shell: pwsh
+        run: |
+          $env:NG_HOME = Join-Path $env:RUNNER_TEMP "ng-home"
+          $env:NG_PORT = "18001"
+          New-Item -ItemType Directory -Force $env:NG_HOME | Out-Null
+          Start-Process -FilePath "dist\NG-AI-Platform.exe" -PassThru | Out-Null
+          $ok = $false
+          for ($i = 0; $i -lt 90; $i++) {
+            Start-Sleep -Seconds 1
+            try {
+              $h = Invoke-RestMethod -Uri "http://127.0.0.1:18001/health" -TimeoutSec 2
+              if ($h.status -eq "ok") { $ok = $true; break }
+            } catch {}
+          }
+          if (-not $ok) { throw "exe 未在 90 秒内就绪（/health）" }
+          Write-Host ("health: " + ($h | ConvertTo-Json -Compress))
+          # 注册 → /update/code/apply：走 Ed25519 验签（缺 cryptography 会返回「签名验证失败」）
+          $reg = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:18001/auth/register" `
+            -ContentType "application/json" `
+            -Body (@{ username = "ci-smoke"; password = "ci-smoke-123" } | ConvertTo-Json)
+          $st = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:18001/update/code/apply" `
+            -Headers @{ Authorization = "Bearer $($reg.token)" }
+          Write-Host ("code/apply: " + ($st | ConvertTo-Json -Compress))
+          if ($st.staged -ne $true) { throw "代码补丁暂存失败：$($st.reason)" }
+          $lic = Invoke-RestMethod -Uri "http://127.0.0.1:18001/license/status"
+          Write-Host ("license: " + ($lic | ConvertTo-Json -Compress))
+          if ($lic.state -ne "inactive") { throw "初始授权状态应为 inactive，实际：$($lic.state)" }
+
+      - name: 结束测试进程
+        if: always()
+        shell: pwsh
+        run: Get-Process "NG-AI-Platform" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
+      - name: 压缩 + sha256
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist\NG-AI-Platform.exe -DestinationPath NG-AI-Platform-win.zip -Force
+          $sha = (Get-FileHash NG-AI-Platform-win.zip -Algorithm SHA256).Hash.ToLower()
+          $size = (Get-Item NG-AI-Platform-win.zip).Length
+          "NG-AI-Platform-win.zip sha256=$sha size=$size" | Tee-Object -FilePath NG-AI-Platform-win.zip.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NG-AI-Platform-win
+          path: |
+            NG-AI-Platform-win.zip
+            NG-AI-Platform-win.zip.sha256
+          retention-days: 14

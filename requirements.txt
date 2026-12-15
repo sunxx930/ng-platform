@@ -13,3 +13,9 @@ anthropic==1.2.0
 httpx2==2.12.0
 httpcore2==2.12.0
 pymupdf==1.28.2      # 法规 PDF 解析（正文抽取 + StrikeOut 批注识别）
+# 桌面版必备运行时（此前漏列：只在开发机 .venv 里有，按 requirements 打包的
+# Windows 安装包全部缺失 → 知识包装不上 / 代码补丁验签失败 / 授权一直 inactive）
+cryptography==50.0.1  # 授权验签、代码补丁验签、知识包 AES-GCM 解密
+numpy==2.5.3          # 语义检索向量计算
+onnxruntime==1.30.0   # 本地嵌入/重排模型推理
+tokenizers==0.23.2    # 嵌入模型分词
