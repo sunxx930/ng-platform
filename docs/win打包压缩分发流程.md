@@ -34,6 +34,23 @@
 - Windows 弹 SmartScreen →「更多信息 → 仍要运行」（未签名，正常）
 - 个别杀软误报 → 加白名单
 
+## 方案 C：GitHub Actions 出包（发行方本机无 Windows 时，仓库公开免费）
+1. 仓库 Actions → **build-windows** → Run workflow（或 `gh workflow run build-windows.yml`）。
+   CI 用 `NG_ALLOW_NO_TAX_PACK=1` 打**裸 exe**（试用密钥 `data/trial_pack.key`、
+   收款码 `data/pay_qr.png` 不入库，不放 CI）；会自动校验依赖已打进 exe 并做启动冒烟。
+2. 下载产物 `NG-AI-Platform-win`（`NG-AI-Platform-win.zip` 内是裸 exe）。
+3. **本机后注入**两个内置文件（等效 spec 的 datas，运行时会解压到 `_MEIPASS` 根）：
+   ```
+   unzip NG-AI-Platform-win.zip -d /tmp/winbuild
+   .venv/bin/python scripts/inject_exe_data.py \
+     --exe /tmp/winbuild/NG-AI-Platform.exe \
+     --add trial_pack.key=data/trial_pack.key \
+     --add pay_qr.png=data/pay_qr.png \
+     --out /tmp/winbuild/NG-AI-Platform.exe
+   ```
+   脚本会用 PyInstaller 自己的 archive reader 逐条校验老条目未变、新条目可读。
+4. 重新压缩为 `NG-AI-Platform-win.zip`（zip 内只放 `NG-AI-Platform.exe`）上传 OSS/Release。
+
 ## 注意
 - exe 图标：`app/static/icon.ico` 存在即自动用（现已是正式 logo 白底青鲸版）
 - **无黑窗口**（spec Windows 分支 `console=False`，已改）；调试要打印时临时改回 `True` 重打即可

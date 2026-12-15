@@ -33,7 +33,10 @@ jobs:
       - name: 校验必备运行时已内置（Analysis TOC）
         shell: pwsh
         run: |
-          $toc = Get-Content build/NG-AI-Platform/Analysis-00.toc -Raw
+          $tocFile = Get-ChildItem build -Recurse -Filter Analysis-00.toc | Select-Object -First 1
+          if (-not $tocFile) { throw "找不到 Analysis-00.toc" }
+          Write-Host "TOC: $($tocFile.FullName)"
+          $toc = Get-Content $tocFile.FullName -Raw
           $need = @(
             "cryptography.hazmat.primitives.ciphers.aead",
             "cryptography.hazmat.primitives.asymmetric.ed25519",
