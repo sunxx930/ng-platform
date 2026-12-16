@@ -19,6 +19,13 @@ code{background:#202a44;padding:1px 5px;border-radius:5px;font-size:.9em}
 升级内容分四类标注：<strong>新增 / 修复 / 安全 / 其他</strong>；用户可见项尽量口语化。
 本文从下往上：新版本在上。</p>
 </blockquote>
+<h2>v1.3.6（2026-12-16）— 启动排障与稳定性</h2>
+<p><strong>修复</strong>
+- Windows 客户端启动失败时不再无声消失：会自动弹窗写明失败原因，并把详情写到 <code>%USERPROFILE%\.ng-platform\startup-error.log</code>（同目录 <code>startup.log</code> 记录启动进度），方便客服定位。
+- 首次启动等待本地服务就绪的时间放宽（慢机器/杀软扫描时浏览器不再过早打开空白错误页）。
+<strong>其他</strong>
+- Windows 安装包更新为 v1.3.6（此前装过旧版 Windows 的请重新下载安装）。
+- Mac 安装包不变（仍是 v1.3.1）：启动后自动下载本补丁，下次启动生效。</p>
 <h2>v1.3.5（2026-12-15）— Windows 安装包修复：装好即可用</h2>
 <p><strong>修复</strong>
 - <strong>Windows 安装包此前缺运行依赖</strong>（加解密组件、语义检索组件）。结果是：知识库补丁装不上（界面显示成功、实际是空壳）、代码补丁提示「签名验证失败」、税务版授权一直未激活，甚至打开浏览器显示 <code>127.0.0.1:8001 拒绝连接</code>。本次 Windows 安装包已补齐全部依赖并内置进 exe，双击即用。

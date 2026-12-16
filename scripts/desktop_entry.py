@@ -50,6 +50,8 @@ def _work_dir() -> Path:
 
 def _ask_yes_no(title: str, text: str) -> bool:
     """原生确认框。拿不到 GUI（无头/异常）就返回 False —— 宁可不启用，不要误启用。"""
+    if _noninteractive():
+        return False
     try:
         if sys.platform == "darwin":
             import json
@@ -71,6 +73,9 @@ def _ask_yes_no(title: str, text: str) -> bool:
 
 def _notify(title: str, text: str) -> None:
     """单按钮提示框（回退通知用）。拿不到 GUI 就退化为打印。"""
+    if _noninteractive():
+        print(f"[desktop] {title}: {text}", flush=True)
+        return
     try:
         if sys.platform == "darwin":
             import json
@@ -87,6 +92,22 @@ def _notify(title: str, text: str) -> None:
     except Exception:      # noqa: BLE001
         pass
     print(f"[desktop] {title}: {text}", flush=True)
+
+
+def _startup_log(msg: str, base: Path | None = None) -> None:
+    """启动排障日志（追加写 NG_HOME/startup.log，失败静默）。Windows 无控制台，靠它定位。"""
+    try:
+        b = base or Path(os.environ.get("NG_HOME") or (Path.home() / ".ng-platform"))
+        b.mkdir(parents=True, exist_ok=True)
+        with open(b / "startup.log", "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
+    except Exception:      # noqa: BLE001
+        pass
+
+
+def _noninteractive() -> bool:
+    """CI/无人值守：跳过原生对话框（避免窗口阻塞）。"""
+    return os.environ.get("NG_NONINTERACTIVE") == "1"
 
 
 def _maybe_enable_tax(wd: Path) -> None:
@@ -148,6 +169,8 @@ def main():
     # 工作目录切到用户数据目录，确保 JSONL/日志可写
     wd = _work_dir()
     os.chdir(wd)
+    _startup_log(f"=== start desktop_entry pid={os.getpid()} frozen={_is_frozen()} "
+                 f"exe={sys.executable} home={wd} ===", wd)
 
     # 用绝对路径定位打包内的数据文件（templates.json / dist）
     bundle = _bundle_root()
@@ -163,6 +186,7 @@ def main():
     # 必须在 import app.main 之前做（一旦 app 进了 sys.modules，覆盖就失效）。
     import ng_boot
     code_root = ng_boot.resolve(bundle)
+    _startup_log(f"ng_boot.resolve -> {code_root}", wd)
     if code_root:
         sys.path.insert(0, str(code_root))
         print(f"[desktop] 使用代码载荷: {code_root}", flush=True)
@@ -173,10 +197,13 @@ def main():
     except Exception as e:                     # noqa: BLE001
         # 载荷在 import 阶段就炸（坏补丁最常见的形态）→ 当场隔离并回退，不等下次启动
         print(f"[desktop] 载荷 import 失败，回退：{type(e).__name__}: {e}", flush=True)
+        _startup_log(f"载荷 import 失败，回退: {type(e).__name__}: {e}", wd)
         code_root = ng_boot.fallback_after_import_failure(bundle)
         if code_root:
             sys.path.insert(0, str(code_root))
         import app.main as M
+    from app.version import VERSION
+    _startup_log(f"import app.main ok version={VERSION}", wd)
     from app.workers.runner import run_forever
     port = int(os.environ.get("NG_PORT", "8001"))
 
@@ -184,21 +211,46 @@ def main():
     # 否则只起 API+前端 → 任务永远停 todo（auto_start/auto_agent/复核不执行）。
     threading.Thread(target=run_forever, args=(M.log,), daemon=True).start()
 
-    def _serve():
-        uvicorn.run(M.app, host="127.0.0.1", port=port, log_level="warning")
+    serve_err: list[str] = []
 
+    def _serve():
+        try:
+            uvicorn.run(M.app, host="127.0.0.1", port=port, log_level="warning")
+        except Exception:                      # noqa: BLE001
+            import traceback
+            tb = traceback.format_exc()
+            serve_err.append(tb)
+            _startup_log("uvicorn 启动失败:\n" + tb, wd)
+            if sys.stderr is not None:
+                try:
+                    sys.stderr.write(tb)
+                    sys.stderr.flush()
+                except Exception:              # noqa: BLE001
+                    pass
+
+    _startup_log(f"uvicorn serving on 127.0.0.1:{port}", wd)
     t = threading.Thread(target=_serve, daemon=True)
     t.start()
 
-    # 等 API ready 后开浏览器
+    # 等 API ready 后开浏览器（首次一台慢机器/杀软扫描可能较慢，最多等 ~60s）
     url = f"http://127.0.0.1:{port}"
-    for _ in range(60):
+    ready = False
+    for _ in range(120):
+        if serve_err:
+            break
         try:
             import urllib.request
             urllib.request.urlopen(f"{url}/health", timeout=1)
+            ready = True
             break
         except Exception:
             time.sleep(0.5)
+    _startup_log(f"health ready={ready} serve_err={bool(serve_err)}", wd)
+    if not ready:
+        if serve_err:
+            raise RuntimeError("本地服务启动失败（端口 %s）：%s" %
+                               (port, serve_err[0].strip().splitlines()[-1]))
+        raise RuntimeError("本地服务未在等待时间内启动（端口 %s）" % port)
 
     # API 活了 → 钉住这次启动是好的（否则下次启动会把它当"启动失败"回滚）
     if code_root:
@@ -222,5 +274,44 @@ def main():
         print("\nNG-AI-Platform 已退出", flush=True)
 
 
+def _fatal_error(tb_text: str) -> None:
+    """启动失败兜底：落盘 startup-error.log + 弹原生提示（Windows 无控制台时唯一线索）。"""
+    import tempfile
+    saved: Path | None = None
+    cands: list[Path] = []
+    env_home = os.environ.get("NG_HOME", "").strip()
+    if env_home:
+        cands.append(Path(env_home))
+    cands.append(Path.home() / ".ng-platform")
+    cands.append(Path(tempfile.gettempdir()))
+    for cand in cands:
+        try:
+            cand.mkdir(parents=True, exist_ok=True)
+            p = cand / "startup-error.log"
+            p.write_text(tb_text, encoding="utf-8")
+            saved = p
+            break
+        except Exception:      # noqa: BLE001
+            continue
+    if sys.stderr is not None:
+        try:
+            sys.stderr.write(tb_text)
+            sys.stderr.flush()
+        except Exception:      # noqa: BLE001
+            pass
+    last = tb_text.strip().splitlines()[-1] if tb_text.strip() else "未知错误"
+    msg = f"程序启动失败：\n{last}\n\n"
+    if saved is not None:
+        msg += f"错误详情已保存到：\n{saved}\n\n请把该文件发给技术支持。"
+    _notify("NG AI Platform 启动失败", msg)
+
+
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass
+    except BaseException:
+        import traceback
+        _fatal_error(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}]\n{traceback.format_exc()}")
+        raise SystemExit(1)

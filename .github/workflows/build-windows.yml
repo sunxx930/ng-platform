@@ -50,15 +50,29 @@ jobs:
             Write-Host "TOC ok: $m"
           }
 
-      - name: 冒烟测试（启动 exe → /health → 代码补丁验签暂存）
+      - name: 后注入自检（模拟发行方塞入 trial_pack.key + pay_qr.png）
+        shell: pwsh
+        run: |
+          $diag = Join-Path $env:RUNNER_TEMP "inj"
+          New-Item -ItemType Directory -Force $diag | Out-Null
+          [IO.File]::WriteAllBytes((Join-Path $diag "trial_pack.key"), [byte[]](0..31))
+          [IO.File]::WriteAllBytes((Join-Path $diag "pay_qr.png"), [byte[]](137,80,78,71,13,10,26,10))
+          python scripts/inject_exe_data.py --exe dist\NG-AI-Platform.exe `
+            --add "trial_pack.key=$diag\trial_pack.key" `
+            --add "pay_qr.png=$diag\pay_qr.png" `
+            --out dist\NG-AI-Platform-inj.exe
+          if (-not (Test-Path dist\NG-AI-Platform-inj.exe)) { throw "后注入产物不存在" }
+
+      - name: 冒烟测试（对后注入 exe：启动 → /health → 代码补丁验签暂存）
         shell: pwsh
         run: |
           $env:NG_HOME = Join-Path $env:RUNNER_TEMP "ng-home"
           $env:NG_PORT = "18001"
+          $env:NG_NONINTERACTIVE = "1"
           New-Item -ItemType Directory -Force $env:NG_HOME | Out-Null
           $outLog = Join-Path $env:RUNNER_TEMP "ng-out.log"
           $errLog = Join-Path $env:RUNNER_TEMP "ng-err.log"
-          $p = Start-Process -FilePath "dist\NG-AI-Platform.exe" -PassThru `
+          $p = Start-Process -FilePath "dist\NG-AI-Platform-inj.exe" -PassThru `
             -RedirectStandardOutput $outLog -RedirectStandardError $errLog
           $ok = $false
           for ($i = 0; $i -lt 180; $i++) {
@@ -79,6 +93,10 @@ jobs:
             Write-Host "--- NG_HOME ---"
             Get-ChildItem -Recurse $env:NG_HOME -ErrorAction SilentlyContinue |
               Select-Object -First 40 FullName, Length | Format-Table | Out-String | Write-Host
+            foreach ($f in @("startup.log", "startup-error.log")) {
+              $fp = Join-Path $env:NG_HOME $f
+              if (Test-Path $fp) { Write-Host "--- $f ---"; Get-Content $fp -Tail 80 | Write-Host }
+            }
             throw "exe 未在 180 秒内就绪（/health）"
           }
           Write-Host ("health: " + ($h | ConvertTo-Json -Compress))
@@ -97,7 +115,7 @@ jobs:
       - name: 结束测试进程
         if: always()
         shell: pwsh
-        run: Get-Process "NG-AI-Platform" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        run: Get-Process "NG-AI-Platform","NG-AI-Platform-inj" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
       - name: 压缩 + sha256
         shell: pwsh
