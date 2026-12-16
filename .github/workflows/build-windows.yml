@@ -65,30 +65,31 @@ jobs:
             --out dist\NG-AI-Platform-inj.exe
           if (-not (Test-Path dist\NG-AI-Platform-inj.exe)) { throw "后注入产物不存在" }
 
-      - name: 准备本地代码补丁 + manifest（冒烟测试不依赖外网 OSS 下载）
+      - name: 准备本地代码补丁 + manifest（冒烟测试不依赖 exe 内直连 OSS 下载）
         shell: pwsh
         env:
           PYTHONIOENCODING: "utf-8"
         run: |
-          $ver = python -c "from app.version import VERSION; print(VERSION)"
-          python scripts/build_code_patch.py --version $ver --out "$env:RUNNER_TEMP\ci-dist"
           $script = @'
-          import json, sys, urllib.request, pathlib
-          zip_path, out_path = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+          import hashlib, json, pathlib, subprocess, sys, urllib.request
+          out_dir = pathlib.Path(sys.argv[1])
+          out_dir.mkdir(parents=True, exist_ok=True)
           manifest = json.loads(urllib.request.urlopen("https://ng-platform.ai/update.json", timeout=30).read())
-          import hashlib
-          sha = hashlib.sha256(zip_path.read_bytes()).hexdigest()
-          want = str(manifest["code"]["sha256"]).lower()
-          if sha != want:
-              raise SystemExit(f"本地构建补丁 sha={sha} 与线上签名 manifest sha={want} 不一致")
-          manifest["code"]["url"] = zip_path.resolve().as_uri()
+          c = manifest["code"]
+          ver, sha, url = c["version"], str(c["sha256"]).lower(), c["url"]
+          zip_path = out_dir / f"code-{ver}.zip"
+          subprocess.run(["curl.exe", "-fsSL", "--max-time", "120", "-o", str(zip_path), url], check=True)
+          got = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+          if got != sha:
+              raise SystemExit(f"下载的补丁 sha={got} 与线上 manifest sha={sha} 不一致")
+          c["url"] = zip_path.resolve().as_uri()
+          out_path = out_dir / "update-local.json"
           out_path.write_text(json.dumps(manifest), encoding="utf-8")
-          print("本地 manifest ok:", out_path, "version", manifest["code"]["version"])
+          print("本地 manifest ok:", out_path, "version", ver, "size", zip_path.stat().st_size)
           '@
           $py = Join-Path $env:RUNNER_TEMP "mk-local-manifest.py"
           Set-Content -Path $py -Value $script -Encoding utf8
-          $zip = Get-ChildItem "$env:RUNNER_TEMP\ci-dist\code-*.zip" | Select-Object -First 1
-          python $py $zip.FullName "$env:RUNNER_TEMP\update-local.json"
+          python $py "$env:RUNNER_TEMP\ci-dist"
 
       - name: 冒烟测试（对后注入 exe：启动 → /health → 代码补丁验签暂存）
         shell: pwsh
@@ -96,7 +97,7 @@ jobs:
           $env:NG_HOME = Join-Path $env:RUNNER_TEMP "ng-home"
           $env:NG_PORT = "18001"
           $env:NG_NONINTERACTIVE = "1"
-          $env:NG_UPDATE_MANIFEST = ([Uri]("$env:RUNNER_TEMP\update-local.json")).AbsoluteUri
+          $env:NG_UPDATE_MANIFEST = ([Uri]("$env:RUNNER_TEMP\ci-dist\update-local.json")).AbsoluteUri
           New-Item -ItemType Directory -Force $env:NG_HOME | Out-Null
           $outLog = Join-Path $env:RUNNER_TEMP "ng-out.log"
           $errLog = Join-Path $env:RUNNER_TEMP "ng-err.log"
@@ -129,14 +130,17 @@ jobs:
           }
           Write-Host ("health: " + ($h | ConvertTo-Json -Compress))
           # 注册 → /update/code/apply：走 Ed25519 验签（缺 cryptography 会返回「签名验证失败」）
+          Write-Host "POST /auth/register ..."
           $reg = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:18001/auth/register" `
-            -ContentType "application/json" -TimeoutSec 120 `
+            -ContentType "application/json" -TimeoutSec 60 `
             -Body (@{ username = "ci-smoke"; password = "ci-smoke-123" } | ConvertTo-Json)
+          Write-Host "POST /update/code/apply ..."
           $st = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:18001/update/code/apply" `
-            -Headers @{ Authorization = "Bearer $($reg.token)" } -TimeoutSec 120
+            -Headers @{ Authorization = "Bearer $($reg.token)" } -TimeoutSec 60
           Write-Host ("code/apply: " + ($st | ConvertTo-Json -Compress))
           if ($st.staged -ne $true) { throw "代码补丁暂存失败：$($st.reason)" }
-          $lic = Invoke-RestMethod -Uri "http://127.0.0.1:18001/license/status" -TimeoutSec 120
+          Write-Host "GET /license/status ..."
+          $lic = Invoke-RestMethod -Uri "http://127.0.0.1:18001/license/status" -TimeoutSec 60
           Write-Host ("license: " + ($lic | ConvertTo-Json -Compress))
           if ($lic.state -ne "inactive") { throw "初始授权状态应为 inactive，实际：$($lic.state)" }
 
