@@ -166,6 +166,13 @@ def _maybe_enable_tax(wd: Path) -> None:
 
 
 def main():
+    # Windows 无控制台/重定向时 stdout 编码是 cp1252，打印中文会直接抛 UnicodeEncodeError。
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if stream is not None:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:      # noqa: BLE001
+            pass
     # 工作目录切到用户数据目录，确保 JSONL/日志可写
     wd = _work_dir()
     os.chdir(wd)
