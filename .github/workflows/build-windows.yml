@@ -52,6 +52,8 @@ jobs:
 
       - name: 后注入自检（模拟发行方塞入 trial_pack.key + pay_qr.png）
         shell: pwsh
+        env:
+          PYTHONIOENCODING: "utf-8"
         run: |
           $diag = Join-Path $env:RUNNER_TEMP "inj"
           New-Item -ItemType Directory -Force $diag | Out-Null
