@@ -43,6 +43,40 @@ def _lic_dir() -> Path:
 
 # ---------- 机器码 ----------
 
+def _run_text(cmd: list[str], timeout: int) -> str:
+    """跑子命令取 stdout，硬超时并杀整个进程树。
+
+    不能用 subprocess.run(timeout=)：Windows 上 powershell 起了 WMI 子进程时，
+    超时只杀 powershell，管道仍被子进程占着 → communicate() 会一直等下去（实测卡死）。
+    """
+    import tempfile
+    kwargs: dict = {}
+    if sys.platform == "win32":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    with tempfile.TemporaryFile() as errf:
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=errf, text=True, **kwargs)
+        try:
+            out, _ = p.communicate(timeout=timeout)
+            return out or ""
+        except subprocess.TimeoutExpired:
+            try:
+                if sys.platform == "win32":
+                    subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   timeout=5, **({"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+                                                 if sys.platform == "win32" else {}))
+                else:
+                    p.kill()
+            except Exception:      # noqa: BLE001
+                pass
+            try:
+                p.wait(timeout=3)
+            except Exception:      # noqa: BLE001
+                pass
+            return ""
+
+
 def _platform_uuid() -> str:
     """平台级稳定标识。刻意**不掺主机名/MAC**：
 
@@ -53,15 +87,13 @@ def _platform_uuid() -> str:
     sysname = platform.system()
     try:
         if sysname == "Darwin":
-            out = subprocess.run(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"],
-                                 capture_output=True, text=True, timeout=5).stdout
+            out = _run_text(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"], 5)
             for line in out.splitlines():
                 if "IOPlatformUUID" in line:
                     return line.split('"')[-2]
         elif sysname == "Windows":
-            out = subprocess.run(["powershell", "-NoProfile", "-Command",
-                                  "(Get-CimInstance Win32_ComputerSystemProduct).UUID"],
-                                 capture_output=True, text=True, timeout=8).stdout
+            out = _run_text(["powershell", "-NoProfile", "-Command",
+                             "(Get-CimInstance Win32_ComputerSystemProduct).UUID"], 8)
             if out.strip():
                 return out.strip()
     except Exception:      # noqa: BLE001

@@ -23,6 +23,7 @@ code{background:#202a44;padding:1px 5px;border-radius:5px;font-size:.9em}
 <p><strong>修复</strong>
 - Windows 客户端启动失败时不再无声消失：会自动弹窗写明失败原因，并把详情写到 <code>%USERPROFILE%\.ng-platform\startup-error.log</code>（同目录 <code>startup.log</code> 记录启动进度），方便客服定位。
 - 首次启动等待本地服务就绪的时间放宽（慢机器/杀软扫描时浏览器不再过早打开空白错误页）。
+- 修复授权状态接口在 Windows 下可能卡死的问题（系统 WMI 查询无响应时，会把网关线程一直占住；现在超时即强制结束查询并安全兜底）。
 <strong>其他</strong>
 - Windows 安装包更新为 v1.3.6（此前装过旧版 Windows 的请重新下载安装）。
 - Mac 安装包不变（仍是 v1.3.1）：启动后自动下载本补丁，下次启动生效。</p>
