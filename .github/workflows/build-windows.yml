@@ -143,6 +143,35 @@ jobs:
           $lic = Invoke-RestMethod -Uri "http://127.0.0.1:18001/license/status" -TimeoutSec 60
           Write-Host ("license: " + ($lic | ConvertTo-Json -Compress))
           if ($lic.state -ne "inactive") { throw "初始授权状态应为 inactive，实际：$($lic.state)" }
+          # 窗口模式回归（v1.3.7）：不重定向 stdout/stderr —— 真实双击时 sys.stdout/sys.stderr 为 None，
+          # uvicorn 配日志调 isatty() 会崩（Unable to configure formatter 'default'）。
+          Write-Host "windowed (no redirect) smoke ..."
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 2
+          $env:NG_HOME = Join-Path $env:RUNNER_TEMP "ng-home-win"
+          $env:NG_PORT = "18002"
+          New-Item -ItemType Directory -Force $env:NG_HOME | Out-Null
+          $p2 = Start-Process -FilePath "dist\NG-AI-Platform-inj.exe" -PassThru
+          $ok2 = $false
+          for ($i = 0; $i -lt 180; $i++) {
+            Start-Sleep -Seconds 1
+            if ($p2.HasExited) { break }
+            try {
+              $h2 = Invoke-RestMethod -Uri "http://127.0.0.1:18002/health" -TimeoutSec 2
+              if ($h2.status -eq "ok") { $ok2 = $true; break }
+            } catch {}
+          }
+          if (-not $ok2) {
+            $p2.Refresh()
+            Write-Host "windowed PID=$($p2.Id) HasExited=$($p2.HasExited) ExitCode=$($p2.ExitCode)"
+            foreach ($f in @("startup.log", "startup-error.log")) {
+              $fp = Join-Path $env:NG_HOME $f
+              if (Test-Path $fp) { Write-Host "--- $f ---"; Get-Content $fp -Tail 80 | Write-Host }
+            }
+            throw "窗口模式 exe 未在 180 秒内就绪（/health）"
+          }
+          Write-Host ("windowed health: " + ($h2 | ConvertTo-Json -Compress))
+          Stop-Process -Id $p2.Id -Force -ErrorAction SilentlyContinue
 
       - name: 结束测试进程
         if: always()

@@ -19,6 +19,12 @@ code{background:#202a44;padding:1px 5px;border-radius:5px;font-size:.9em}
 升级内容分四类标注：<strong>新增 / 修复 / 安全 / 其他</strong>；用户可见项尽量口语化。
 本文从下往上：新版本在上。</p>
 </blockquote>
+<h2>v1.3.7（2026-12-17）— Windows 启动崩溃修复</h2>
+<p><strong>修复</strong>
+- 修复 Windows 双击运行 v1.3.6 时启动失败的问题：窗口模式下程序没有控制台输出通道，本地服务配置日志时直接报错（弹窗显示 <code>ValueError: Unable to configure formatter 'default'</code>）。现在已为无控制台模式做好兜底。
+<strong>其他</strong>
+- Windows 安装包更新为 v1.3.7；已装 v1.3.6 的 Windows 用户请重新下载安装 v1.3.7。
+- Mac 安装包不变（仍是 v1.3.1）：启动后自动下载本补丁，下次启动生效。</p>
 <h2>v1.3.6（2026-12-16）— 启动排障与稳定性</h2>
 <p><strong>修复</strong>
 - Windows 客户端启动失败时不再无声消失：会自动弹窗写明失败原因，并把详情写到 <code>%USERPROFILE%\.ng-platform\startup-error.log</code>（同目录 <code>startup.log</code> 记录启动进度），方便客服定位。

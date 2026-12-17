@@ -166,6 +166,15 @@ def _maybe_enable_tax(wd: Path) -> None:
 
 
 def main():
+    # Windows 窗口模式（pythonw/PyInstaller windowed）下 sys.stdout/sys.stderr 是 None：
+    # 1) print/写入会失败；2) uvicorn 配日志调 sys.stdout.isatty() 直接 AttributeError
+    #    （报 "Unable to configure formatter 'default'"）。先兜底成 devnull 文本流。
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            try:
+                setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
+            except Exception:      # noqa: BLE001
+                pass
     # Windows 无控制台/重定向时 stdout 编码是 cp1252，打印中文会直接抛 UnicodeEncodeError。
     for stream in (sys.stdout, sys.stderr):
         try:
